@@ -75,11 +75,28 @@ def generate_sitemap(items):
         lines.append(f'    <loc>{BASE_URL}/anime/{slug}/</loc>')
         lines.append(f'    <lastmod>{today}</lastmod>')
         lines.append('  </url>')
+
+    # Manga / Light Novel detay sayfaları (scripts/generate_manga_pages.py)
+    book_count = 0
+    for data_file, url_dir in (("manga.json", "manga"), ("light-novel.json", "light-novel")):
+        path = os.path.join(WORKSPACE_DIR, "data", data_file)
+        if not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as bf:
+            for book in json.load(bf):
+                if not book.get("slug"):
+                    continue
+                lines.append('  <url>')
+                lines.append(f'    <loc>{BASE_URL}/{url_dir}/{book["slug"]}/</loc>')
+                lines.append(f'    <lastmod>{today}</lastmod>')
+                lines.append('  </url>')
+                book_count += 1
+
     lines.append('</urlset>\n')
 
     with open(sitemap_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
-    print(f"[OK] sitemap.xml created ({len(items) + 3} URLs)")
+    print(f"[OK] sitemap.xml created ({len(items) + book_count + 3} URLs)")
 
 def generate_robots():
     robots_path = os.path.join(WORKSPACE_DIR, "robots.txt")

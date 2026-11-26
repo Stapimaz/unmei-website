@@ -7,7 +7,7 @@ const DisqusManager = (() => {
   let isDisqusLoaded = false;
   let currentSlug = null;
 
-  function loadComments(slug, title) {
+  function loadComments(slug, title, kind) {
     const threadContainer = document.getElementById("disqus_thread");
     if (!threadContainer || !DISQUS_SHORTNAME) return;
 
@@ -15,9 +15,11 @@ const DisqusManager = (() => {
     currentSlug = slug;
 
     // Disqus URL'deki '#' işaretinden sonrasını varsayılan olarak kırpar ve tüm sayfaları kök URL'ye bağlar.
-    // Bu yüzden her anime için mutlaka diyezsiz, temiz ve benzersiz kalıcı URL ile identifier kullanılmalıdır:
-    const cleanUrl = `https://unmei.net/anime/${slug}/`;
-    const cleanIdentifier = `anime_${slug}`;
+    // Bu yüzden her içerik için mutlaka diyezsiz, temiz ve benzersiz kalıcı URL ile identifier kullanılmalıdır.
+    // kind: 'anime' (varsayılan) | 'manga' | 'light-novel'
+    const type = kind || 'anime';
+    const cleanUrl = `https://unmei.net/${type}/${slug}/`;
+    const cleanIdentifier = type === 'anime' ? `anime_${slug}` : `${type.replace('-', '_')}_${slug}`;
     const cleanTitle = (title || "").replace(/\s*\((?:TV|Film)\)/gi, '').trim();
 
     if (!isDisqusLoaded) {

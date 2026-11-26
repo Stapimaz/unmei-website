@@ -379,6 +379,9 @@ function showView(viewId) {
 }
 
 function handleRouting() {
+  // Manga / Light Novel detay sayfaları tamamen statiktir; görünümü HTML belirler.
+  if (window.UNMEI_BOOK) return;
+
   if (window.UNMEI_SLUG && !window.location.hash) {
     renderAnimeDetail(window.UNMEI_SLUG);
     showView('view-detail');
@@ -495,7 +498,9 @@ function renderAnimeDetail(slug) {
   genresBox.innerHTML = (allGenres || []).map(g => `<span class="genre-tag">${g}</span>`).join('');
 
   // Özet
-  synopsisText.textContent = anime.synopsis || "Bu seri için henüz özet bulunmuyor.";
+  // catalog.json'da satır sonları düz "rn" olarak kayıtlı; kelime içindeki "rn" bozulmasın
+  const cleanSynopsis = (anime.synopsis || "").replace(/(?:rn)+(?=[A-ZÇĞİÖŞÜ“"'(\[\d])/g, "\n\n").trim();
+  synopsisText.textContent = cleanSynopsis || "Bu seri için henüz özet bulunmuyor.";
 
   // Arşiv Durumu Bilgilendirme Kartı (Yalnızca arşivi eksik olan seriler için: Grup B ve D)
   const archiveCard = document.getElementById("detail-archive-card");

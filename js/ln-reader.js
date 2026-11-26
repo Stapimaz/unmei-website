@@ -26,9 +26,13 @@ const LNReader = (function () {
   let fontSmallerBtn = null;
   let fontLargerBtn = null;
 
+  let initialized = false;
+
   async function init() {
+    if (initialized) return;
     modal = document.getElementById('ln-reader-modal');
     if (!modal) return;
+    initialized = true;
 
     seriesTitleEl = document.getElementById('ln-series-title');
     chapterSelect = document.getElementById('ln-chapter-select');
@@ -137,6 +141,9 @@ const LNReader = (function () {
     if (!modal) return;
     modal.style.display = 'none';
     document.body.style.overflow = '';
+    if (window.location.hash === '#oku') {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
   }
 
   function goToChapter(chapterNum) {

@@ -18,6 +18,8 @@
   const footerLogo = document.querySelector('.footer-logo');
   const footerSection = document.querySelector('.footer-brand-section') || footerLogo;
   const easterModal = document.getElementById('easter-modal');
+  // Easter egg modalı yalnızca ana sayfada bulunur; diğer sayfalarda hata vermeden çık.
+  if (!easterModal) return;
 
   if (!footerLogo || !footerSection) return;
 

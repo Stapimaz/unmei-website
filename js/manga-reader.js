@@ -187,6 +187,9 @@ const MangaReader = (function () {
     if (!modal) return;
     modal.style.display = 'none';
     document.body.style.overflow = '';
+    if (window.location.hash === '#oku') {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     if (stage) stage.classList.remove('turn-forward', 'turn-backward');
     isAnimating = false;
   }
