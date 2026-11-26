@@ -10,6 +10,7 @@ import os
 import json
 import re
 import html
+import datetime
 from xml.sax.saxutils import escape as xml_escape
 
 BASE_URL = "https://unmei.net"
@@ -25,7 +26,19 @@ def clean_title(title):
 def clean_synopsis(syn):
     if not syn:
         return "Bu anime için Türkçe özet bilgisi yakında eklenecektir."
-    return syn.replace("rnrn", "\n\n").replace("rn", "\n").strip()
+    # catalog.json'da satir sonlari "\r\n" yerine duz "rn" olarak kaydedilmis.
+    # Kelime icindeki "rn" (Modern, Infernal, Tilarna...) bozulmasin diye sadece
+    # bir sonraki karakter buyuk harf / tirnak / rakam ise satir sonu say.
+    syn = re.sub(r'(?:rn)+(?=[A-ZÇĞİÖŞÜ“"\'(\[\d])', '\n\n', syn)
+    return syn.strip()
+
+def short_text(text, limit):
+    """Metni kelime ortasinda kesmeden limit karaktere indirir."""
+    text = re.sub(r'\s+', ' ', text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(' ', 1)[0].rstrip(',;:-–— ')
+    return cut + "…"
 
 def format_size(size_mb):
     if not size_mb or size_mb <= 0:
@@ -35,24 +48,23 @@ def format_size(size_mb):
     return f"{round(size_mb)} MB"
 
 def generate_sitemap(items):
+    # Google changefreq/priority degerlerini yok sayar; guvendigi tek sinyal <lastmod>.
     sitemap_path = os.path.join(WORKSPACE_DIR, "sitemap.xml")
+    today = datetime.date.today().isoformat()
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
         '  <url>',
         f'    <loc>{BASE_URL}/</loc>',
-        '    <changefreq>daily</changefreq>',
-        '    <priority>1.0</priority>',
+        f'    <lastmod>{today}</lastmod>',
         '  </url>',
         '  <url>',
         f'    <loc>{BASE_URL}/hakkimizda/</loc>',
-        '    <changefreq>monthly</changefreq>',
-        '    <priority>0.8</priority>',
+        f'    <lastmod>{today}</lastmod>',
         '  </url>',
         '  <url>',
         f'    <loc>{BASE_URL}/manga/</loc>',
-        '    <changefreq>monthly</changefreq>',
-        '    <priority>0.7</priority>',
+        f'    <lastmod>{today}</lastmod>',
         '  </url>'
     ]
     for item in items:
@@ -61,8 +73,7 @@ def generate_sitemap(items):
             continue
         lines.append('  <url>')
         lines.append(f'    <loc>{BASE_URL}/anime/{slug}/</loc>')
-        lines.append('    <changefreq>weekly</changefreq>')
-        lines.append('    <priority>0.9</priority>')
+        lines.append(f'    <lastmod>{today}</lastmod>')
         lines.append('  </url>')
     lines.append('</urlset>\n')
 
@@ -81,7 +92,23 @@ Sitemap: {BASE_URL}/sitemap.xml
         f.write(content)
     print("[OK] robots.txt created")
 
-def generate_anime_page(item):
+def related_items(item, all_items, limit=8):
+    """Ayni turleri / studyoyu paylasan animeleri bulur (ic baglanti icin)."""
+    my_genres = set(item.get("genres_tr") or [])
+    my_studio = item.get("studio")
+    scored = []
+    for other in all_items:
+        if other.get("slug") == item.get("slug") or not other.get("slug"):
+            continue
+        score = len(my_genres & set(other.get("genres_tr") or []))
+        if my_studio and other.get("studio") == my_studio:
+            score += 2
+        if score > 0:
+            scored.append((-score, other.get("title", ""), other))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [x[2] for x in scored[:limit]]
+
+def generate_anime_page(item, all_items=()):
     slug = item.get("slug")
     if not slug:
         return
@@ -193,15 +220,84 @@ def generate_anime_page(item):
           </div>
 """
 
+    page_title = f"{title} Türkçe Altyazılı - Unmei Çeviri"
+    facts = " · ".join(x for x in [str(year) if year else "", studio if studio != "Bilinmiyor" else "", f"{episodes_count} bölüm" if episodes_count else ""] if x)
+    meta_desc = short_text(f"{title} ({facts}) Türkçe altyazılı anime arşivi. " + synopsis.replace("\n", " "), 158)
+
+    def absolute(url):
+        if url.startswith("http"):
+            return url
+        return BASE_URL + "/" + url.lstrip("./")
+    abs_image = absolute(cover_image)
+
+    ld = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "TVSeries",
+                "@id": f"{BASE_URL}/anime/{slug}/#series",
+                "name": title,
+                "description": short_text(synopsis.replace("\n", " "), 300),
+                "image": abs_image,
+                "genre": genres,
+                "numberOfEpisodes": episodes_count,
+                "inLanguage": "ja",
+                "url": f"{BASE_URL}/anime/{slug}/",
+            },
+            {
+                "@type": "BreadcrumbList",
+                "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Anime", "item": f"{BASE_URL}/"},
+                    {"@type": "ListItem", "position": 2, "name": title, "item": f"{BASE_URL}/anime/{slug}/"},
+                ],
+            },
+        ],
+    }
+    if native_title and native_title != title:
+        ld["@graph"][0]["alternateName"] = native_title
+    if studio and studio != "Bilinmiyor":
+        ld["@graph"][0]["productionCompany"] = {"@type": "Organization", "name": studio}
+    # "</" dizisi <script> blogunu erken kapatmasin diye kacirilir
+    jsonld = json.dumps(ld, ensure_ascii=False, indent=2).replace("</", "<\\/")
+
+    related = related_items(item, all_items)
+    if related:
+        links = "".join(
+            f'<a class="genre-tag" href="/anime/{o["slug"]}/">{html.escape(clean_title(o.get("title", "")))}</a> '
+            for o in related
+        )
+        related_block = f"""<!-- Benzer Animeler (ic baglanti) -->
+          <div class="section-block" id="detail-related-section">
+            <h3 class="section-heading">Benzer Animeler</h3>
+            <div class="detail-genres">{links}</div>
+          </div>
+"""
+    else:
+        related_block = ""
+
     page_html = f"""<!DOCTYPE html>
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{html.escape(title)} - Unmei Çeviri</title>
-  <meta name="description" content="{html.escape(title)} animesi Unmei Çeviri Türkçe altyazılı izleme ve indirme sayfası. Konusu, bölümleri ve çeviri detayları.">
+  <title>{html.escape(page_title)}</title>
+  <meta name="description" content="{html.escape(meta_desc)}">
   <meta name="keywords" content="{html.escape(keywords)}">
+  <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="{BASE_URL}/anime/{slug}/">
+
+  <!-- Open Graph / Twitter -->
+  <meta property="og:type" content="video.tv_show">
+  <meta property="og:site_name" content="Unmei Çeviri">
+  <meta property="og:locale" content="tr_TR">
+  <meta property="og:title" content="{html.escape(page_title)}">
+  <meta property="og:description" content="{html.escape(meta_desc)}">
+  <meta property="og:url" content="{BASE_URL}/anime/{slug}/">
+  <meta property="og:image" content="{html.escape(abs_image)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{html.escape(page_title)}">
+  <meta name="twitter:description" content="{html.escape(meta_desc)}">
+  <meta name="twitter:image" content="{html.escape(abs_image)}">
 
   <link rel="icon" type="image/png" sizes="180x180" href="../../assets/favicon.png?v=2">
   <link rel="shortcut icon" href="../../favicon.ico?v=2">
@@ -216,19 +312,7 @@ def generate_anime_page(item):
 
   <!-- Schema.org Structured Data -->
   <script type="application/ld+json">
-  {{
-    "@context": "https://schema.org",
-    "@type": "TVSeries",
-    "name": "{html.escape(title)}",
-    "alternateName": "{html.escape(native_title)}",
-    "description": "{html.escape(synopsis[:300])}",
-    "image": "{cover_image}",
-    "genre": {json.dumps(genres, ensure_ascii=False)},
-    "numberOfEpisodes": {episodes_count},
-    "inLanguage": "ja",
-    "subtitleLanguage": "tr",
-    "url": "{BASE_URL}/anime/{slug}/"
-  }}
+  {jsonld}
   </script>
 
   <script>
@@ -320,6 +404,8 @@ def generate_anime_page(item):
           </div>
 
           {episodes_block}
+
+          {related_block}
 
           <!-- Yorumlar -->
           <div class="section-block">
@@ -547,7 +633,7 @@ def main():
     generate_robots()
 
     for it in items:
-        generate_anime_page(it)
+        generate_anime_page(it, items)
 
     print(f"[SUCCESS] All {len(items)} anime static pages generated successfully!")
 
