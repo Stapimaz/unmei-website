@@ -385,6 +385,20 @@ function handleRouting() {
     return;
   }
 
+  // /manga/ ve /hakkimizda/ ayri statik sayfalardir; hash yoksa kendi gorunumlerini
+  // goster (aksi halde bos katalog gorunumu bunlari gizliyordu).
+  if (!window.location.hash) {
+    const path = (window.location.pathname || "").toLowerCase();
+    if (/^\/manga(\/|\/index\.html)?$/.test(path) && document.getElementById('view-manga')) {
+      showView('view-manga');
+      return;
+    }
+    if (/^\/hakkimizda(\/|\/index\.html)?$/.test(path) && document.getElementById('view-about')) {
+      showView('view-about');
+      return;
+    }
+  }
+
   const hash = window.location.hash || "#/anime";
 
   if (hash.startsWith("#/anime/")) {
